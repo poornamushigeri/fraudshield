@@ -78,6 +78,12 @@ TODO (own words). Cover: real labels and their delay, pre-rejected applicants, u
 - One model family comparison, one test period.
 
 - The API returns reasons only for medium and high risk bands. For low-risk applications the strongest positive contributions are weak and could mislead an analyst, so the list is empty.
+### Service behaviour and latency (local Docker, single requests, small sample; not a benchmark)
+- Database up: a high-band request took 0.29 to 0.51 s (includes computing reasons); a low-band request took 0.04 to 0.07 s.
+- Database stopped: the first request took 4.2 s (failed host lookup) and returned the score with prediction_id null; the following requests took 0.4 s (high) and 0.05 s (low) while storage was paused for 30 s.
+- Recovery: after the database restarted, /health reported ok immediately and storage resumed with no restart of the API.
+- Limitation: applications scored during an outage are returned to the analyst but not stored (the null prediction_id marks them). A production system would queue them for later storage.
+- An outage costs about one slow request per 30-second pause window.
 
 ## 9. Monitoring plan
 
