@@ -1,10 +1,6 @@
-pandas
-numpy
+-r requirements-serve.txt
+mlflow
 matplotlib
-scikit-learn
 jupyter
 ipykernel
-fastapi
-uvicorn
-httpx
-pydantic
+pytest
