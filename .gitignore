@@ -16,4 +16,5 @@ __pycache__/
 mlflow.db
 mlruns/
 
-models/notes/
+models/
+notes/
