@@ -1,6 +1,6 @@
 # FraudShield validation report
 
-Status: draft. Sections marked TODO are completed before publishing.
+Status: complete for a portfolio project on benchmark data. Not an approval for real use.
 
 ## 1. Intended use and scope
 The model ranks online bank-account applications so analysts review the highest-risk ones first, within a fixed review capacity. It supports human review and makes no automatic accept or reject decision. It was built on a synthetic benchmark as a methodology exercise and must not be used for real fraud decisions (the dataset authors say the same).
@@ -13,7 +13,7 @@ The model ranks online bank-account applications so analysts review the highest-
 
 ## 3. Evaluation protocol
 Time-based split: train months 0-4, validation month 5, test months 6-7. The final model was retrained on months 0-5 and evaluated once on the test months. Primary metrics: PR-AUC, recall at fixed false-positive rate, recall at a fixed review budget, with bootstrap 95% intervals. Protocol and amendments: `evaluation_protocol.md`
-- Provenance: the test months were evaluated once; all model, feature and threshold decisions were committed before the results (see the "Test-set evaluation" amendment in `evaluation_protocol.md`, and commit 3616fdd)..
+- Provenance: the test months were evaluated once; all model, feature and threshold decisions were committed before the results (see the "Test-set evaluation" amendment in `evaluation_protocol.md`, and commit 3616fdd).
 
 ## 4. Model comparison (validation month, models trained on months 0-4)
 | Model | PR-AUC | Recall at 5% FPR |
@@ -24,6 +24,8 @@ Time-based split: train months 0-4, validation month 5, test months 6-7. The fin
 | Gradient-boosted trees (no age) | 0.186 (0.163-0.209) | 0.532 (0.506-0.557) |
 
 Paired difference, boosted trees minus logistic regression: PR-AUC +0.025 (0.016 to 0.037); recall at 5% FPR +0.022 (0.005 to 0.039). Selected: gradient-boosted trees. Reasoning: `model_selection.md`.
+
+Open item: section 5 gives 0.184 and 0.530 for the selected model's feature set, against 0.186 and 0.532 here. The two have not yet been reconciled; the gap is small compared with the intervals.
 
 ## 5. Leakage and robustness checks
 - Removing credit_risk_score changed validation PR-AUC from 0.184 to 0.182 and recall at 5% FPR from 0.530 to 0.529: the model does not simply reproduce the bank's own score.
@@ -49,7 +51,7 @@ No single threshold is optimal without a justified cost assumption. Operating po
 | Test | Under 50 | 1.10% | 4.04% | 3.56% | 46.5% | 12.7% |
 | Test | 50+ | 2.93% | 9.88% | 8.38% | 59.8% | 17.7% |
 
-Excluding age does not remove the disparity: honest applicants aged 50+ are flagged about 2.3 times as often, tracking the difference in base fraud rates. With different base rates, equal false-positive rates and equal flag reliability cannot both hold. This project reports the gap and does not use group-specific cutoffs, which would use age explicitly in the decision. TODO: test whether removing proxy features narrows the gap.
+Excluding age does not remove the disparity: honest applicants aged 50+ are flagged about 2.3 times as often, consistent with their higher fraud rate and with other inputs acting as proxies for age. When base rates differ, an imperfect model cannot have equal false-positive rates, equal recall and equal precision across groups all at once. This project reports the gap and does not use group-specific cutoffs, which would use age explicitly in the decision. Whether removing proxy features narrows the gap has not been tested.
 
 ## 8. Test results (months 6-7, evaluated once)
 | Metric | Value | 95% interval |
@@ -62,28 +64,8 @@ Excluding age does not remove the disparity: honest applicants aged 50+ are flag
 - Month 6 / month 7: recall at 5% FPR 0.516 / 0.568; no degradation observed.
 - Scores under-predict fraud (mean predicted 1.21% vs actual 1.40%).
 - Recall at 1% FPR and in the top 1% were about 3 points below validation; no intervals are available and the difference is unexplained.
-- Provenance: TODO (commit hash and the note about the single evaluation, from the protocol amendment).
+- Recall at a 5% false-positive rate sets its threshold from each period's own labels, so it measures ranking quality. Performance at the fixed deployed cutoff should be tracked separately.
 - Provenance: the test months were evaluated once; all model, feature and threshold decisions were committed before the results (see the "Test-set evaluation" amendment in `evaluation_protocol.md`, and commit 3616fdd).
-
-## 9. Monitoring plan
-TODO (Week 3-4, own words): which feature drift measure, which months, what triggers retraining, and how drift differs from degraded accuracy.
-
-## 10. What would need to change before real use
-TODO (own words). Cover: real labels and their delay, pre-rejected applicants, unknown real costs, fairness and regulatory rules on age, adversarial behaviour by fraudsters, calibration, and ongoing monitoring.
-
-## 11. Limitations
-- Synthetic benchmark data; month-level fraud prevalence was set by the dataset's sampling, so stability here does not prove real-world stability.
-- Costs are hypothetical; no savings are claimed.
-- Intervals reflect sampling variation only, not fitting randomness.
-- One model family comparison, one test period.
-
-- The API returns reasons only for medium and high risk bands. For low-risk applications the strongest positive contributions are weak and could mislead an analyst, so the list is empty.
-### Service behaviour and latency (local Docker, single requests, small sample; not a benchmark)
-- Database up: a high-band request took 0.29 to 0.51 s (includes computing reasons); a low-band request took 0.04 to 0.07 s.
-- Database stopped: the first request took 4.2 s (failed host lookup) and returned the score with prediction_id null; the following requests took 0.4 s (high) and 0.05 s (low) while storage was paused for 30 s.
-- Recovery: after the database restarted, /health reported ok immediately and storage resumed with no restart of the API.
-- Limitation: applications scored during an outage are returned to the analyst but not stored (the null prediction_id marks them). A production system would queue them for later storage.
-- An outage costs about one slow request per 30-second pause window.
 
 ## 9. Monitoring plan
 
@@ -93,16 +75,46 @@ TODO (own words). Cover: real labels and their delay, pre-rejected applicants, u
 - Score drift: 6.45% (month 6) and 5.70% (month 7) of applications scored above the "high" cutoff, against a 5% design.
 - Performance: recall at 5% FPR 0.516 (month 6) and 0.568 (month 7); no degradation (see section 8).
 - Reliance: removing the three velocity features changed validation PR-AUC from 0.1844 to 0.1852 (no change within noise); removing all six window features lowered it to 0.1699.
-- Interpretation: TODO (your words) why large input drift did not degrade performance here, and what this does not prove.
+- Interpretation: retraining without the three velocity features did not meaningfully change validation PR-AUC, so they add little beyond the other inputs. This is a likely reason their drift did not reduce recall in months 6 and 7. It does not show the model is safe from drift: changes in more important features, or in fraudster behaviour, could still reduce performance.
 
 ### What is monitored, how often, and what triggers action
-TODO (your words). Cover each of: input drift (which features, which reference, PSI thresholds as rules of thumb only), share above the risk cutoffs, performance on labelled outcomes, and data quality (unknown-value rates, new categories).
+Proposed plan. It is not automated: today only the PSI script (`src/drift.py`) and the dashboard views exist. The thresholds are starting points to be tuned, not validated limits.
+
 | Signal | Frequency | Trigger | Action |
 |---|---|---|---|
-| TODO | | | |
+| Input drift: PSI per feature against months 0-5 | Monthly | Above 0.25 | Investigate the data source and the feature's effect. For the steadily trending window features, also compare with the previous month to spot sudden jumps. |
+| Share of applications above the high cutoff (design 5%) | Weekly | Below 4% or above 6.25% for two weeks in a row | Check inputs and tell the review team about capacity. |
+| Recall and precision at the fixed high cutoff | Monthly, once labels have matured | Recall below 0.45 (test: about 0.51 in the top 5%) | Investigate; retrain if the drop persists. |
+| Unknown-value rates and rejected requests | Daily | Unknown rate moves by 5 points or more, or rejections rise (for example, a new category) | Check the upstream system before trusting scores. |
+
+Drift alone does not trigger retraining. A retrained model is a new version, validated on fresh months and compared with v1 before it replaces it.
 
 ### Drift versus degradation
-TODO (your words): why input drift is an early warning that needs no labels, why it does not by itself mean accuracy has dropped, and why labels arrive late.
+Input drift means the applications look different from the training data. It can be measured immediately, without labels, so it is an early warning. Degradation means the model has become worse at finding fraud, which can only be confirmed with labels. These arrive late, because fraud is often discovered weeks or months after the account is opened. Drift can occur without degradation, as seen here, and performance can also fall without large input drift if the link between inputs and fraud changes.
 
 ### Candidate improvement
 A model without the velocity features matched the final model on validation and removes the largest source of drift. It was not adopted: v1 is frozen and the test months have been used. Evaluate on fresh months before any switch.
+
+## 10. What would need to change before real use
+- **Real data and labels:** retrain and validate on the bank's own applications, with a defined fraud label and a waiting period for labels to mature.
+- **Selection bias:** there are no labels for pre-rejected applicants, and in live use outcomes of flagged cases depend on what analysts do. Performance estimates must account for this.
+- **Costs and capacity:** replace hypothetical costs with agreed figures and confirm the review capacity behind the 5% budget.
+- **Fairness and regulation:** have legal and compliance teams review the age gap, the use of possible proxies and how applicants can challenge a decision.
+- **Adversarial behaviour:** fraudsters adapt, so reason codes should not be shown to applicants and performance must be rechecked often.
+- **Calibration:** calibrate and test scores before anyone reads them as probabilities.
+- **Operations:** automate monitoring, name an owner, set up rollback, queue predictions during database outages and add authentication and secure secrets.
+
+## 11. Limitations
+- Synthetic benchmark data; month-level fraud prevalence was set by the dataset's sampling, so stability here does not prove real-world stability.
+- Costs are hypothetical; no savings are claimed.
+- Intervals reflect sampling variation only, not fitting randomness.
+- One model family comparison, one test period.
+- The API returns reasons only for medium and high risk bands. For low-risk applications the strongest positive contributions are weak and could mislead an analyst, so the list is empty.
+- Effect of removing age proxies on the fairness gap: not tested.
+
+## 12. Service behaviour and latency (local Docker, single requests, small sample; not a benchmark)
+- Database up: a high-band request took 0.29 to 0.51 s (includes computing reasons); a low-band request took 0.04 to 0.07 s.
+- Database stopped: the first request took 4.2 s (failed host lookup) and returned the score with prediction_id null; the following requests took 0.4 s (high) and 0.05 s (low) while storage was paused for 30 s.
+- Recovery: after the database restarted, /health reported ok immediately and storage resumed with no restart of the API.
+- Limitation: applications scored during an outage are returned to the analyst but not stored (the null prediction_id marks them). A production system would queue them for later storage.
+- An outage costs about one slow request per 30-second pause window.
