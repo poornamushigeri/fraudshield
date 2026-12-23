@@ -127,7 +127,7 @@ with tab_drift:
         st.info("reports/drift_psi.csv not found. Create it with `python -m src.drift`.")
     else:
         top = psi.sort_values("max_6_7", ascending=False).head(12)
-        st.bar_chart(top[["month_5", "month_6", "month_7"]])
+        st.bar_chart(top[["month_5", "month_6", "month_7"]], stack=False)
         n7 = int((psi["month_7"] > 0.25).sum())
         st.markdown(f"**{n7} of {len(psi)} features** have PSI above 0.25 in month 7.")
         st.caption("PSI measures how far a feature's distribution has moved. Common rules of thumb: below 0.10 "
