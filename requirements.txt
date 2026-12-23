@@ -3,4 +3,4 @@ mlflow
 matplotlib
 jupyter
 ipykernel
-pytest
+-r requirements-dev.txt
