@@ -34,15 +34,15 @@ The fact that a value is missing is itself informative:
 
 Decision: convert -1 to NaN and add a "was missing" flag for each of the five columns.
 
-Verification status: TODO - confirm in the BAF datasheet/paper that -1 means "unknown", and note the wording here.
+Verification: the BAF datasheet states that -1 is a missing value for each of these five columns.
 
 Association is not cause: missing information may be linked to other applicant traits.
 
-## 4. Negative values that are not missing codes
+## 4. Negative values
 
-- `intended_balcon_amount`: 742,523 negative values, almost all distinct (range about -15.5 to near 0). Continuous values, left unchanged. Fraud rate is 1.31% when negative vs 0.50% otherwise.
+- `intended_balcon_amount`: 742,523 negative values (range about -15.5 to near 0). The datasheet defines negatives in this column as missing, so they are converted to missing with a was-missing flag. Fraud rate is 1.31% when missing vs 0.50% otherwise.
 - `credit_risk_score`: 14,445 negative values across 164 distinct values (-170 to -1). Treated as real scores, left unchanged.
-- `velocity_6h`: 44 negative values, all different (minimum about -171). The velocity columns have medians in the thousands, so they are evidently transformed or scaled rather than raw counts, and a negative value is not necessarily invalid. Left unchanged. TODO: confirm in the datasheet what the velocity columns represent.
+- `velocity_6h`: 44 negative values (minimum about -171). The datasheet defines the velocity columns as the average number of applications per hour over the window. Its stated range for `velocity_6h` includes negatives (down to -175) but does not explain them, so they are left unchanged.
 
 
 ## 5. Constant and special columns
@@ -60,8 +60,7 @@ Association is not cause: missing information may be linked to other applicant t
 
   The 50+ group is 18.3% of applications but 38.9% of frauds, with a fraud rate about 2.8 times higher. The datasheet describes the gap as roughly twice, noting that values vary across the suite. Bands 80 and 90 are too small to analyse separately.
 
-- `customer_age` is grouped into decade bands (10 to 90). Fraud rate rises steadily with age, from 0.35% (band 10) to 2.00% (band 50) to 5.26% (band 90). The 50-and-over group has 183,013 applications. Bands 80 and 90 are too small (1,297 and 76 rows) for separate analysis, so fairness checks will use 50+ versus under 50. TODO: confirm what the "10" band means.
-- `proposed_credit_limit` takes a small set of values: mostly 200, 500, 1,000 and 1,500, with small clusters beside them (190, 210, 490, 510, 990, 1,900, 2,000, 2,100). TODO: confirm in the datasheet why.
+- `proposed_credit_limit` takes a small set of values: mostly 200, 500, 1,000 and 1,500, with small clusters beside them (190 to 2,100). The datasheet gives a range of 200 to 2,000 and does not explain the clusters; the added noise is a possible reason, not a confirmed one.
 
 ## 6. Categorical columns
 | Column | Values and counts |
@@ -88,27 +87,33 @@ The category codes are anonymised, so no business meaning can be given to them. 
 Fraud counts stay near 1,200-1,500 per month, but application volume falls in later months, so the fraud rate rises from 0.87% (month 2) to 1.47% (month 7). This is the first evidence of a shift over time and is the reason for the time-based split. Later months are therefore harder to compare with earlier ones.
 
 ## 8. Leakage review
-For each column: would the bank know this at the moment the application arrives?
+Would the bank know each value at the moment the application arrives? This table was completed after modelling, using the datasheet. It changed no features.
 
-| Column | Known at application time? | Notes |
+| Column | Known at application time? | Basis and notes |
 |---|---|---|
-| days_since_request | Unconfirmed in datasheet | Excluded from the main model. Sensitivity run: adding it left validation PR-AUC at 0.186 vs 0.184 and recall at 5% FPR at 0.528 vs 0.530, so no sign of leakage and no benefit. Stays excluded. |
-| velocity_6h / velocity_24h / velocity_4w | TODO | Rolling counts; check how they are computed |
-| credit_risk_score | TODO | |
-| proposed_credit_limit | TODO | |
-| intended_balcon_amount | TODO | |
-| device_fraud_count | n/a | Constant, dropped |
+| income, name_email_similarity, prev_address_months_count, current_address_months_count, employment_status, housing_status, email_is_free, payment_type, proposed_credit_limit | Assumed yes | Applicant details or derived from them. |
+| phone_home_valid, phone_mobile_valid, bank_months_count, has_other_cards, foreign_request, source, device_os | Assumed yes | Captured with the request or held by the bank. |
+| intended_balcon_amount | Assumed yes, timing not stated | Defined as the initial transferred amount for the application. Confirm it is declared, not observed after opening. |
+| velocity_6h, velocity_24h, velocity_4w, zip_count_4w, bank_branch_count_8w, date_of_birth_distinct_emails_4w, device_distinct_emails_8w | Yes, only if computed up to the application | Backward-looking windows; the calculation cut-off is not stated. Removing the velocity, zip, branch and date-of-birth counts lowered validation PR-AUC from 0.1844 to 0.1699. |
+| credit_risk_score | Assumed yes, timing not stated | Internal score of application risk. Removing it changed validation PR-AUC from 0.184 to 0.182. |
+| session_length_in_minutes | Yes, if measured up to submission | Length of the banking website session. |
+| keep_alive_session | Unconfirmed | The user's option on session logout, which may come after submission. No sensitivity run. |
+| days_since_request | Doubtful | Days passed since the application, so it depends on when it is measured. Excluded. Adding it: validation PR-AUC 0.186 vs 0.184, recall at 5% FPR 0.528 vs 0.530. |
+| customer_age | Yes | Excluded: no accuracy gain, and a fairness concern. |
+| device_fraud_count | Not relevant here | Constant, dropped. It counts fraudulent applications, so in general it would need a leakage check. |
 
-Finding: TODO after reading the datasheet. Any column judged to be available only after the decision is removed and the reason is written here.
+Finding: no feature beyond `days_since_request` was removed for timing reasons. Several timings are assumptions that must be verified against the source systems before any real use.
 
 ## 9. Decisions summary
 - Convert -1 to NaN plus flag in five columns.
 - Drop `device_fraud_count`.
 - Exclude `fraud_bool` and `month` from features.
-- Leave `intended_balcon_amount`, `credit_risk_score`, `velocity_6h` unchanged.
+- Convert negative `intended_balcon_amount` to missing plus flag.
+- Leave `credit_risk_score` and `velocity_6h` unchanged.
 - Split by month as defined in `evaluation_protocol.md`.
 
 ## 10. Limitations
 - Synthetic data: results do not prove real-world performance.
 - Anonymised categories limit interpretation.
+- The datasheet does not state when several columns are measured.
 - Missing-value codes inferred from patterns, pending datasheet confirmation.
